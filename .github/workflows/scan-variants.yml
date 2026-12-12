@@ -1,0 +1,48 @@
+# Scratch workflow: build Dockerfile variants and scan them with Trivy. Not for upstream.
+name: scan-variants
+on:
+  push:
+    branches: [scan-scratch]
+permissions:
+  contents: read
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [released-2.14.3, master, pr683, proposed, proposed-nopip]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: build or pull
+        run: |
+          set -eu
+          if [ "${{ matrix.variant }}" = released-2.14.3 ]; then
+            docker pull --platform linux/amd64 quay.io/kiwigrid/k8s-sidecar@sha256:52d311dcedd587421a236c4d6c621f05614c40a51386e955e0699dca97ec0880
+            docker tag quay.io/kiwigrid/k8s-sidecar@sha256:52d311dcedd587421a236c4d6c621f05614c40a51386e955e0699dca97ec0880 variant:test
+          else
+            docker build --platform linux/amd64 -f scan/Dockerfile.${{ matrix.variant }} -t variant:test .
+          fi
+          docker run --rm --entrypoint sh variant:test -c 'cat /etc/alpine-release; apk info -v 2>/dev/null | grep -E "^(libcrypto3|libssl3|busybox|sqlite-libs|zlib|ssl_client)-"; ls -d /usr/local/lib/python3.14/site-packages/pip-* /app/.venv/lib/python3.14/site-packages/pip-* 2>/dev/null || echo "no pip"; python -c "import sidecar, kubernetes; print(\"import ok\", kubernetes.__version__)"' || echo "inspect exit $?"
+          docker save variant:test -o image.tar
+      - name: unit tests inside the image
+        if: matrix.variant != 'released-2.14.3'
+        run: |
+          docker run --rm \
+            --volume "$PWD/test/unit:/tests:ro" \
+            --workdir /tmp \
+            --env PYTHONPATH=/app/src \
+            --entrypoint python \
+            variant:test \
+            -m unittest discover -s /tests -t /tests
+      - name: trivy
+        run: |
+          mkdir -p out cache
+          docker run --rm -v "$PWD:/w" -w /w ghcr.io/aquasecurity/trivy:0.76.1 image --quiet --cache-dir /w/cache --scanners vuln --pkg-types os,library --format json -o out/${{ matrix.variant }}.json --input image.tar
+          python3 -c "import json,collections; d=json.load(open('out/${{ matrix.variant }}.json')); rows=[(v['PkgName'],v['VulnerabilityID'],v.get('Severity')) for r in d.get('Results',[]) for v in (r.get('Vulnerabilities') or [])]; print('${{ matrix.variant }}', len(rows), dict(collections.Counter(s for _,_,s in rows)), dict(collections.Counter(p for p,_,_ in rows)))"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: trivy-${{ matrix.variant }}
+          path: out/${{ matrix.variant }}.json
