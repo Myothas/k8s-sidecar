@@ -1,5 +1,8 @@
 FROM python:3.14.11-alpine3.24@sha256:b2b27d69687bdc7f560d17c3dd9b588d944aea91d665389bd8ca80d2dd11d6fa AS base
 RUN apk add --no-cache \
+        busybox=1.37.0-r32 \
+        busybox-binsh=1.37.0-r32 \
+        ssl_client=1.37.0-r32 \
         libcrypto3=3.5.10-r0 \
         libssl3=3.5.10-r0
 
