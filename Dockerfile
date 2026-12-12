@@ -1,11 +1,14 @@
-FROM python:3.14.10-alpine3.24@sha256:eb2c62658b8d51bff0acc408504b76521d02030de56a8a3c1e830083e89b89d2 AS base
+FROM python:3.14.11-alpine3.24@sha256:b2b27d69687bdc7f560d17c3dd9b588d944aea91d665389bd8ca80d2dd11d6fa AS base
 RUN apk add --no-cache \
-        libcrypto3=3.5.9-r0 \
-        libssl3=3.5.9-r0
+        busybox=1.37.0-r32 \
+        busybox-binsh=1.37.0-r32 \
+        ssl_client=1.37.0-r32 \
+        libcrypto3=3.5.10-r0 \
+        libssl3=3.5.10-r0
 
 FROM base AS builder
 WORKDIR /app
-RUN python -m venv .venv && .venv/bin/pip install --no-cache-dir pip==26.1.2
+RUN python -m venv .venv && .venv/bin/pip install --no-cache-dir pip==26.3.1
 COPY        pyproject.toml /app/
 COPY        src/ /app/src/
 # A C toolchain is enough for dependencies without a wheel for the target
